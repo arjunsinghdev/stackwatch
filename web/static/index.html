@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stackwatch · hiring signals for sales teams</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/"><img src="favicon.svg" alt="" width="22" height="22"> Stackwatch</a>
+    <div class="top__actions">
+      <button id="poll" class="btn">Poll now</button>
+      <button id="settings-open" class="btn btn--ghost">Alerts</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats" id="stats" aria-label="Totals">
+      <div><b id="st-companies">–</b><span>companies watched</span></div>
+      <div><b id="st-jobs">–</b><span>open roles read</span></div>
+      <div><b id="st-7d">–</b><span>signals, last 7 days</span></div>
+      <div><b id="st-30d">–</b><span>signals, last 30 days</span></div>
+    </section>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="companies-h">
+        <h2 id="companies-h">Companies</h2>
+        <form id="add" class="add" autocomplete="off">
+          <input name="board" required placeholder="Job board slug, e.g. stripe" aria-label="Job board slug">
+          <input name="name" placeholder="Name (optional)" aria-label="Company name">
+          <select name="ats" aria-label="Applicant tracking system">
+            <option value="auto">Detect ATS</option>
+            <option value="greenhouse">Greenhouse</option>
+            <option value="lever">Lever</option>
+            <option value="ashby">Ashby</option>
+          </select>
+          <button class="btn" type="submit">Watch</button>
+        </form>
+        <p class="hint">The slug is the last part of the careers URL: boards.greenhouse.io/<b>stripe</b>, jobs.lever.co/<b>palantir</b>, jobs.ashbyhq.com/<b>ramp</b>.</p>
+        <p class="msg" id="add-msg" role="status"></p>
+        <ul class="companies" id="companies"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="signals-h">
+        <div class="panel__head">
+          <h2 id="signals-h">Signals <span id="filter-label" class="muted"></span></h2>
+          <div class="filters">
+            <select id="kind" aria-label="Signal type">
+              <option value="">All signals</option>
+              <option value="new_tech">New technology</option>
+              <option value="role">Key hires</option>
+              <option value="growth">Team growth</option>
+            </select>
+            <button id="csv" class="btn btn--ghost">Export CSV</button>
+          </div>
+        </div>
+        <div id="stack" class="stack" hidden></div>
+        <ol class="signals" id="signals"></ol>
+        <button id="more" class="btn btn--ghost more" hidden>Load more</button>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="settings">
+    <form method="dialog" class="dialog__close"><button class="btn btn--ghost" aria-label="Close">✕</button></form>
+    <h2>Alerts</h2>
+    <p class="hint">New signals are posted here after every poll. Paste a Slack incoming-webhook URL, or any URL that accepts JSON.</p>
+    <form id="hook" class="add">
+      <input name="url" type="url" required placeholder="https://hooks.slack.com/services/…" aria-label="Webhook URL">
+      <button class="btn" type="submit">Add</button>
+    </form>
+    <ul id="hooks" class="hooks"></ul>
+    <h2>API key</h2>
+    <p class="hint">Only needed if the server was started with STACKWATCH_API_KEY.</p>
+    <form id="keyform" class="add">
+      <input name="key" type="password" placeholder="API key" aria-label="API key">
+      <button class="btn" type="submit">Save</button>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
