@@ -1,0 +1,16 @@
+services:
+  stackwatch:
+    build: .
+    image: stackwatch:local
+    ports:
+      - "8080:8080"
+    environment:
+      STACKWATCH_POLL_INTERVAL: 6h
+      STACKWATCH_SEED: greenhouse:stripe,ashby:ramp,lever:palantir
+      # STACKWATCH_API_KEY: change-me
+    volumes:
+      - stackwatch-data:/data
+    restart: unless-stopped
+
+volumes:
+  stackwatch-data:

@@ -1,0 +1,81 @@
+# Stackwatch on Kubernetes: one replica (SQLite has one writer) with its
+# database on a persistent volume. Apply with: kubectl apply -k deploy/k8s
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stackwatch
+data:
+  STACKWATCH_POLL_INTERVAL: "6h"
+  STACKWATCH_SEED: "greenhouse:stripe,ashby:ramp"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: stackwatch-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stackwatch
+  labels: { app: stackwatch }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate # never two writers on the same SQLite file
+  selector:
+    matchLabels: { app: stackwatch }
+  template:
+    metadata:
+      labels: { app: stackwatch }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: stackwatch
+          image: ghcr.io/arjunsingh-glitch/stackwatch # tag set in kustomization.yaml
+          imagePullPolicy: IfNotPresent
+          args: ["serve"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          envFrom:
+            - configMapRef: { name: stackwatch }
+            - secretRef: { name: stackwatch, optional: true } # STACKWATCH_API_KEY
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim:
+            claimName: stackwatch-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stackwatch
+spec:
+  selector: { app: stackwatch }
+  ports:
+    - { name: http, port: 80, targetPort: http }
