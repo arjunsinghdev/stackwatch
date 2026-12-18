@@ -111,6 +111,10 @@ go test ./...    # unit tests + an end-to-end test against fake job boards and a
 - LLM summaries of what a batch of roles says about a company's plans
 - Close the jobs of a board that has been gone for several polls in a row
 
+## Support
+
+Stackwatch is free and open source. If it saves you time, you can tip me with [PayPal](https://paypal.me/ArjunSingh437), or with UPI from India (`arjunonline17@oksbi`). It's completely optional.
+
 ## License
 
 [AGPL-3.0](LICENSE): free to self-host and modify; if you offer a modified version as a hosted service, you must publish your changes.
