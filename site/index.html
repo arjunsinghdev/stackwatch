@@ -4,90 +4,174 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://gc.zgo.at; worker-src 'self'; connect-src 'self' https://boards-api.greenhouse.io https://api.lever.co https://api.ashbyhq.com https://api.eu.lever.co https://arjunsingh.goatcounter.com; img-src 'self' data: https://arjunsingh.goatcounter.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'self'">
-  <title>Stackwatch company check</title>
-  <meta name="description" content="Type a company and read what its job posts say it is buying: its technology stack, the teams it is growing and the sales roles it is hiring. Live from its public job board, free, no signup.">
-  <meta property="og:title" content="Stackwatch: what is this company about to buy?">
-  <meta property="og:description" content="Tech stack, growing teams and key hires of any company, read live from its job board.">
+  <title>Stackwatch: hiring signals for sales teams</title>
+  <meta name="description" content="Stackwatch reads a company's public job board and shows the tools it uses, the teams it is growing and the roles it is hiring: buying signals for sales teams. Free, no signup.">
+  <meta property="og:title" content="Stackwatch: know which companies are ready to buy">
+  <meta property="og:description" content="Type a company and see its tech stack, growing teams and key hires, read live from its job board.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="style.css">
   <script data-goatcounter="https://arjunsingh.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
   <script src="check.js" defer></script>
 </head>
 <body>
-  <header class="band top">
-    <a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28">Stackwatch</a>
-    <nav><a href="#how">How it works</a><a href="#run">Run it</a><a href="https://github.com/arjunsinghdev/stackwatch">GitHub</a></nav>
+  <header class="nav">
+    <div class="wrap nav__in">
+      <a class="logo" href="./"><img src="favicon.svg" alt="" width="30" height="30">Stackwatch</a>
+      <nav class="nav__links"><a href="#signals">What it finds</a><a href="#how">How it works</a><a href="#slack">Slack alerts</a><a href="#faq">FAQ</a></nav>
+      <div class="nav__cta"><a class="link" href="https://github.com/arjunsinghdev/stackwatch">GitHub</a><a class="btn btn--sm" href="#top">Check a company</a></div>
+    </div>
   </header>
 
-  <section class="band hero">
-    <h1>Job posts say what a company is about to buy.</h1>
-    <div class="hero__side">
-    <p class="lede">A post asking for Snowflake and dbt means the data stack just changed. A founding account executive means a CRM and a dialer are next. Type any company to read its job board now.</p>
-    <form id="check" class="check" autocomplete="off">
-      <label for="q">Company, website or careers page</label>
-      <div class="check__row">
-        <input id="q" name="q" placeholder="stripe, ramp.com or jobs.lever.co/palantir" spellcheck="false" autocapitalize="off" required>
-        <button class="btn" id="go" type="submit">Read the board</button>
+  <main>
+    <section class="hero" id="top">
+      <div class="wrap">
+        <p class="pill"><span class="dot"></span>Free tool · no signup · live data</p>
+        <h1>Know which companies are ready to buy, <span>from the jobs they post.</span></h1>
+        <p class="sub">Type a company. Stackwatch reads its public job board and shows the tools it uses, the teams it is growing and the roles it is hiring: the signals sales teams use to reach out at the right time.</p>
+        <form id="check" class="search" autocomplete="off">
+          <label class="sr" for="q">Company name, website or careers page</label>
+          <svg class="search__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="q" name="q" placeholder="Company name, website or careers page" spellcheck="false" autocapitalize="off" required>
+          <button class="btn" id="go" type="submit">Check company <span aria-hidden="true">→</span></button>
+        </form>
+        <p class="try">Try <a href="?c=stripe" data-q="stripe">Stripe</a><a href="?c=ramp" data-q="ramp">Ramp</a><a href="?c=linear" data-q="linear">Linear</a><a href="?c=airbnb" data-q="airbnb">Airbnb</a><a href="?c=palantir" data-q="palantir">Palantir</a></p>
+        <p id="status" class="status" role="status" aria-live="polite"></p>
       </div>
-      <p class="examples">Or try <a href="?c=stripe" data-q="stripe">Stripe</a>, <a href="?c=ramp" data-q="ramp">Ramp</a>, <a href="?c=linear" data-q="linear">Linear</a>, <a href="?c=airbnb" data-q="airbnb">Airbnb</a> or <a href="?c=palantir" data-q="palantir">Palantir</a>.</p>
-    </form>
-    </div>
-    <p id="status" class="status" role="status" aria-live="polite"></p>
-  </section>
 
-  <section id="result" class="band report" aria-busy="true">
-    <p class="report__kicker" id="r-kicker">Reading Ramp's job board…</p>
-    <h2 id="r-finding">&nbsp;</h2>
-    <p class="report__sub" id="r-sub">&nbsp;</p>
-    <div class="report__grid">
-      <div class="report__main">
-        <h3>Signals from the last 14 days</h3>
-        <ul id="r-signals" class="signals"></ul>
-        <h3>What their job posts mention</h3>
-        <p class="hint">Number of open roles that name each tool. Open one to read the sentence it came from.</p>
-        <div id="r-stack" class="stack"></div>
+      <div class="wrap">
+        <section id="result" class="app" aria-busy="true" aria-label="Company report">
+          <div class="app__bar"><i></i><i></i><i></i><span id="r-kicker">Loading a live example…</span></div>
+          <div class="app__body">
+            <div class="app__head">
+              <div>
+                <h2 id="r-finding">Reading a job board…</h2>
+                <p id="r-sub" class="muted">&nbsp;</p>
+              </div>
+            </div>
+            <div class="tiles">
+              <div><span>Open roles</span><b id="r-open">–</b></div>
+              <div><span>Posted in 14 days</span><b id="r-recent">–</b></div>
+              <div><span>Tools mentioned</span><b id="r-techs">–</b></div>
+              <div><span>Teams growing</span><b id="r-growing">–</b></div>
+            </div>
+            <div class="cols">
+              <div class="card">
+                <h3>Buying signals <small>last 14 days</small></h3>
+                <ul id="r-signals" class="signals"></ul>
+              </div>
+              <div class="card">
+                <h3>Open roles by team</h3>
+                <ul id="r-depts" class="depts"></ul>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Tech stack <small>open roles that mention each tool · click one to see the job post</small></h3>
+              <div id="r-stack" class="stack"></div>
+            </div>
+            <p class="source" id="r-source"></p>
+          </div>
+        </section>
       </div>
-      <aside class="report__side">
-        <dl class="figures">
-          <div><dt>Open roles</dt><dd id="r-open">–</dd></div>
-          <div><dt>Posted in the last 14 days</dt><dd id="r-recent">–</dd></div>
-          <div><dt>Tools mentioned</dt><dd id="r-techs">–</dd></div>
-          <div><dt>Teams growing</dt><dd id="r-growing">–</dd></div>
-        </dl>
-        <h3>Open roles by team</h3>
-        <p class="hint"><span class="key key--new"></span>posted in 14 days <span class="key key--old"></span>older</p>
-        <ul id="r-depts" class="depts"></ul>
-        <p class="source" id="r-source"></p>
-      </aside>
-    </div>
-  </section>
+    </section>
 
-  <section id="how" class="band how">
-    <h2>One look shows today. Stackwatch keeps watching.</h2>
-    <ol class="flow">
-      <li><b>Public job boards</b><span>Greenhouse, Lever and Ashby publish every open role through an open API. Most tech companies hire through one of them.</span></li>
-      <li><b>Signal rules</b><span><span id="tech-count">130+</span> tools matched on word boundaries, the roles a seller cares about, and growth only when new roles are a large share of a team.</span></li>
-      <li><b>Your Slack</b><span>The server polls the companies you sell to every few hours, remembers each one's stack, and posts the moment something is new.</span></li>
-    </ol>
-    <p class="how__note">This page runs the same Go code as the server, compiled to WebAssembly. It reads the board from your browser and stores nothing.</p>
-  </section>
+    <section class="section" id="signals">
+      <div class="wrap">
+        <p class="eyebrow">What it finds</p>
+        <h2>Three signals that a company is about to buy</h2>
+        <div class="features">
+          <article>
+            <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span>
+            <h3>Tech stack</h3>
+            <p>Every tool its job posts mention, from Salesforce to Snowflake. A tool it never mentioned before means its stack is changing.</p>
+            <p class="eg"><b>Example</b> “Experience with Gong and Outreach”</p>
+          </article>
+          <article>
+            <span class="ico"><svg viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-8"/><path d="M15 7h6v6"/></svg></span>
+            <h3>Growing teams</h3>
+            <p>A team that suddenly opens many roles has new budget. Stackwatch flags it only when the new roles are a large share of that team.</p>
+            <p class="eg"><b>Example</b> 6 new Sales roles in 14 days</p>
+          </article>
+          <article>
+            <span class="ico"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6"/><path d="M19 8v6M16 11h6"/></svg></span>
+            <h3>Key hires</h3>
+            <p>The roles that come before a purchase: a first SDR, a Head of Sales, RevOps, data engineering or security.</p>
+            <p class="eg"><b>Example</b> “Founding Account Executive”</p>
+          </article>
+        </div>
+      </div>
+    </section>
 
-  <section id="run" class="band run">
-    <div>
-      <h2>Run it for your accounts</h2>
-      <p>One Go binary with the dashboard built in, SQLite, Slack and JSON webhooks, a REST API and CSV export. Docker and Kubernetes manifests are included. Free and open source under AGPL-3.0.</p>
-      <a class="btn" href="https://github.com/arjunsinghdev/stackwatch#run-it">Get Stackwatch on GitHub</a>
-    </div>
-    <pre><code>git clone https://github.com/arjunsinghdev/stackwatch
+    <section class="section section--tint" id="how">
+      <div class="wrap">
+        <p class="eyebrow">How it works</p>
+        <h2>From a company name to signals in seconds</h2>
+        <ol class="steps">
+          <li><span class="ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h3>Type a company</h3><p>A name like “stripe”, its website, or a link to its careers page.</p></li>
+          <li><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h8"/></svg></span><h3>Stackwatch reads its job board</h3><p>Live from Greenhouse, Lever or Ashby, the systems most tech companies hire through. Nothing is stored.</p></li>
+          <li><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/></svg></span><h3>You see the signals</h3><p>Its stack with the exact sentence each tool came from, its growing teams and its key hires.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="slack">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">For your whole account list</p>
+          <h2>Get the signals in Slack, the day they appear</h2>
+          <p class="lead">Run Stackwatch for the companies you sell to. It checks their job boards every few hours, remembers each company's stack, and posts to Slack only when something is new.</p>
+          <ul class="ticks">
+            <li>Watches hundreds of companies at once</li>
+            <li>Slack and JSON webhooks, REST API, CSV export</li>
+            <li>One Go binary with a built-in dashboard. Free and open source</li>
+          </ul>
+          <a class="btn" href="https://github.com/arjunsinghdev/stackwatch#run-it">Set it up on GitHub <span aria-hidden="true">→</span></a>
+        </div>
+        <figure class="slack" aria-label="Example Slack message">
+          <div class="slack__head"><img src="favicon.svg" alt="" width="36" height="36"><div><b>Stackwatch</b> <span class="app-tag">APP</span><small>9:02 AM</small></div></div>
+          <p class="slack__title"><b>3 new signals from Stackwatch</b></p>
+          <ul>
+            <li><b>Acme Corp</b>: started mentioning <u>Gong</u></li>
+            <li><b>Acme Corp</b>: opened 6 Sales roles in 14 days</li>
+            <li><b>Northwind</b>: hiring: Founding / first hire (<u>Founding Account Executive</u>)</li>
+          </ul>
+          <figcaption>Example message with made-up companies</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section section--tint" id="run">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Self-host</p>
+          <h2>Running in one command</h2>
+          <p class="lead">No database server and no signup. It ships with Docker and Kubernetes files, and this page runs the same Go code in your browser, compiled to WebAssembly.</p>
+        </div>
+        <pre class="code"><code>git clone https://github.com/arjunsinghdev/stackwatch
 cd stackwatch
 go run ./cmd/stackwatch serve
-# open localhost:8080, add "stripe", connect Slack</code></pre>
-  </section>
+<span># open localhost:8080 and add "stripe"</span></code></pre>
+      </div>
+    </section>
 
-  <footer class="band foot">
-    <p>Stackwatch by <a href="https://arjunsinghdev.github.io">Arjun Singh</a>. Job data belongs to each company and is read live from its public board.</p>
+    <section class="section" id="faq">
+      <div class="wrap narrow">
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions</h2>
+        <details><summary>Where does the data come from?</summary><p>From the company's own public job board on Greenhouse, Lever or Ashby. These systems publish every open role through an open API, the same one the company's careers page uses. Your browser reads it directly.</p></details>
+        <details><summary>Which companies does it work for?</summary><p>Any company that hires through Greenhouse, Lever or Ashby, which covers most venture-backed tech companies. If a name does not work, paste the link to the company's careers page.</p></details>
+        <details><summary>How does it know which tools a company uses?</summary><p>It matches <span id="tech-count">130+</span> tools by name across every open role, on word boundaries so that “Go above and beyond” does not count as the Go language. Click any tool in a report to read the sentence it came from.</p></details>
+        <details><summary>Is it free?</summary><p>Yes. This page is free with no signup, and the server is open source under AGPL-3.0.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot__in">
+      <a class="logo" href="./"><img src="favicon.svg" alt="" width="24" height="24">Stackwatch</a>
+      <p>Built by <a href="https://arjunsinghdev.github.io">Arjun Singh</a> · <a href="https://github.com/arjunsinghdev/stackwatch">Source on GitHub</a> · Job data belongs to each company and is read live from its public board.</p>
+    </div>
   </footer>
 </body>
 </html>
