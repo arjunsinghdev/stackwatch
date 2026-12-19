@@ -97,3 +97,13 @@ func TestDictionaryCompilesAndKeysUnique(t *testing.T) {
 	}
 	New(nil) // panics if any pattern does not compile
 }
+
+func TestCaseSensitiveNames(t *testing.T) {
+	e := New(nil)
+	if got := keys(e.Techs("We built RAG pipelines. Marketing in Iterable.")); !got["rag"] || !got["iterable"] {
+		t.Errorf("RAG and Iterable should match: %v", got)
+	}
+	if got := keys(e.Techs("A rag-tag team; return an iterable of rows.")); got["rag"] || got["iterable"] {
+		t.Errorf("lowercase words are not the products: %v", got)
+	}
+}

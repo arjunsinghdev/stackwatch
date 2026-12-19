@@ -58,7 +58,7 @@ var Dictionary = []Tech{
 	{Key: "marketo", Label: "Marketo", Category: CatMarketing, Patterns: []string{`marketo`}},
 	{Key: "pardot", Label: "Pardot", Category: CatMarketing, Patterns: []string{`pardot`, `account engagement`}},
 	{Key: "braze", Label: "Braze", Category: CatMarketing, Patterns: []string{`braze`}},
-	{Key: "iterable", Label: "Iterable", Category: CatMarketing, Patterns: []string{`iterable`}},
+	{Key: "iterable", Label: "Iterable", Category: CatMarketing, Patterns: []string{`Iterable`}, CaseSensitive: true},
 	{Key: "customerio", Label: "Customer.io", Category: CatMarketing, Patterns: []string{`customer\.io`}},
 	{Key: "mailchimp", Label: "Mailchimp", Category: CatMarketing, Patterns: []string{`mailchimp`}},
 	{Key: "klaviyo", Label: "Klaviyo", Category: CatMarketing, Patterns: []string{`klaviyo`}},
@@ -174,7 +174,7 @@ var Dictionary = []Tech{
 	{Key: "pytorch", Label: "PyTorch", Category: CatAI, Patterns: []string{`pytorch`}},
 	{Key: "tensorflow", Label: "TensorFlow", Category: CatAI, Patterns: []string{`tensorflow`}},
 	{Key: "vector-db", Label: "Vector database", Category: CatAI, Patterns: []string{`pinecone`, `weaviate`, `pgvector`, `vector database`}},
-	{Key: "rag", Label: "RAG", Category: CatAI, Patterns: []string{`retrieval[- ]augmented`, `RAG`}},
+	{Key: "rag", Label: "RAG", Category: CatAI, Patterns: []string{`retrieval[- ]augmented`, `(?-i:RAG)`}},
 
 	// Security and compliance
 	{Key: "soc2", Label: "SOC 2", Category: CatSecurity, Patterns: []string{`soc ?2`}},
