@@ -158,8 +158,8 @@
     const hires = [...groups.values()].sort((a, b) => b.roles.length - a.roles.length);
 
     $("r-kicker").textContent = example
-      ? `Example, read live from ${r.company}'s ${NICE[r.ats]} board just now`
-      : `Read live from ${r.company}'s ${NICE[r.ats]} board just now`;
+      ? `Live example · ${NICE[r.ats]} board`
+      : `Live · ${NICE[r.ats]} board`;
     $("r-finding").textContent = finding(r, growing, hires);
     const top = r.stack.slice(0, 3).map((t) => t.label);
     $("r-sub").textContent = (top.length ? `Its job posts mention ${list(top)} most. ` : "") +
@@ -168,28 +168,29 @@
     $("r-recent").textContent = r.recent_jobs.toLocaleString();
     $("r-techs").textContent = r.stack.length;
     $("r-growing").textContent = growing.length;
+    $("r-growing").parentElement.classList.toggle("tile--hot", growing.length > 0);
 
     const sig = $("r-signals");
     sig.replaceChildren();
     for (const d of growing) {
-      const li = el("li");
+      const li = el("li", "sig-growth");
       const meter = el("div", "meter");
       const fill = el("span");
       fill.style.width = (d.recent / d.open * 100).toFixed(0) + "%";
       meter.append(fill);
-      li.append(el("span", "kind", "Team growth"), el("span", "what", `${d.name} is growing`),
+      li.append(el("span", "kind", "Growing team"), el("span", "what", `${d.name} is growing`),
         el("span", "detail", `${d.recent} of its ${d.open} open roles were posted in the last 14 days`), meter);
       sig.append(li);
     }
     for (const g of hires) {
-      const li = el("li");
+      const li = el("li", "sig-hire");
       const detail = el("span", "detail");
       g.roles.slice(0, 3).forEach((h, i) => {
         if (i) detail.append("; ");
         detail.append(link(h.url, h.title), ` (${ago(h.posted_at)})`);
       });
       if (g.roles.length > 3) detail.append(`; and ${g.roles.length - 3} more`);
-      li.append(el("span", "kind", "Key hire"), el("span", "what", g.roles.length > 1 ? `${g.label}: ${g.roles.length} roles` : g.label), detail);
+      li.append(el("span", "kind", "Hiring"), el("span", "what", g.roles.length > 1 ? `${g.label}: ${g.roles.length} roles` : g.label), detail);
       sig.append(li);
     }
     if (!sig.children.length) {
@@ -228,7 +229,8 @@
     const depts = $("r-depts");
     depts.replaceChildren();
     const max = Math.max(1, ...r.departments.map((d) => d.open));
-    for (const d of r.departments.slice(0, 14)) {
+    const TEAMS = 8;
+    for (const d of r.departments.slice(0, TEAMS)) {
       const li = el("li", d.growing ? "grow" : "");
       const row = el("div", "row");
       row.append(el("span", null, d.name), el("span", null, d.recent ? `${d.open} · ${d.recent} new` : String(d.open)));
@@ -240,7 +242,7 @@
       li.append(row, bar);
       depts.append(li);
     }
-    if (r.departments.length > 14) depts.append(el("li", "hint", `and ${r.departments.length - 14} more teams`));
+    if (r.departments.length > TEAMS) depts.append(el("li", "hint", `and ${plural(r.departments.length - TEAMS, "more team")}`));
     if (!r.departments.length) depts.append(el("li", "hint", "This board does not group roles by team."));
     const src = $("r-source");
     src.replaceChildren("Source: ", link(PAGE[r.ats](encodeURIComponent(r.board)), `${NICE[r.ats]} job board "${r.board}"`),
