@@ -119,18 +119,48 @@ CREATE TABLE IF NOT EXISTS webhooks (
   format     TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deliveries (
+  webhook_id   INTEGER NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+  signal_id    INTEGER NOT NULL REFERENCES signals(id) ON DELETE CASCADE,
+  delivered_at INTEGER NOT NULL,
+  PRIMARY KEY (webhook_id, signal_id)
+);
+CREATE INDEX IF NOT EXISTS deliveries_signal ON deliveries(signal_id);
 `
 
 func (s *Store) migrate(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, schema); err != nil {
+	// One transaction, so the deliveries table never exists without the
+	// carry-over below (which would resend everything already delivered).
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	var hadDeliveries int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'deliveries'`).Scan(&hadDeliveries); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return err
+	}
+	if hadDeliveries == 0 {
+		// Delivery used to be one flag per signal (notified_at) for all
+		// webhooks at once. Carry it over so nothing is sent twice.
+		// Only recent signals matter: older ones are never resent.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT OR IGNORE INTO deliveries (webhook_id, signal_id, delivered_at)
+			SELECT w.id, g.id, g.notified_at FROM webhooks w, signals g
+			WHERE g.notified_at IS NOT NULL AND g.created_at >= ?`, time.Now().Add(-48*time.Hour).Unix()); err != nil {
+			return err
+		}
+	}
 	// Columns added after the first release.
-	if _, err := s.db.ExecContext(ctx, `ALTER TABLE companies ADD COLUMN last_success_at INTEGER`); err != nil &&
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE companies ADD COLUMN last_success_at INTEGER`); err != nil &&
 		!strings.Contains(err.Error(), "duplicate column") {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ---------- companies ----------
@@ -586,11 +616,17 @@ func (s *Store) SignalsByID(ctx context.Context, ids []int64) ([]Signal, error) 
 	return out, rows.Err()
 }
 
-// PendingSignals returns signals created since `since` that no webhook has
-// received yet, oldest first, so a failed delivery is retried next pass.
-func (s *Store) PendingSignals(ctx context.Context, since time.Time, limit int) ([]Signal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM signals WHERE notified_at IS NULL AND created_at >= ? ORDER BY id LIMIT ?`,
-		since.Unix(), limit)
+// PendingSignals returns the signals created since `since` that one
+// webhook has not accepted yet, oldest first. Each webhook is tracked on its
+// own, so one that is down neither blocks the others nor makes them get the
+// same signals twice.
+func (s *Store) PendingSignals(ctx context.Context, webhookID int64, since time.Time, limit int) ([]Signal, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT g.id FROM signals g
+		WHERE g.created_at >= ?
+		  AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.webhook_id = ? AND d.signal_id = g.id)
+		ORDER BY g.id LIMIT ?`,
+		since.Unix(), webhookID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -610,14 +646,30 @@ func (s *Store) PendingSignals(ctx context.Context, since time.Time, limit int) 
 	return s.SignalsByID(ctx, ids)
 }
 
-// MarkNotified records that signals were delivered.
-func (s *Store) MarkNotified(ctx context.Context, ids []int64, at time.Time) error {
+// MarkDelivered records that a webhook accepted these signals, and forgets
+// deliveries of signals older than `forget`, which are never resent anyway.
+func (s *Store) MarkDelivered(ctx context.Context, webhookID int64, ids []int64, at, forget time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for _, id := range ids {
-		if _, err := s.db.ExecContext(ctx, `UPDATE signals SET notified_at = ? WHERE id = ?`, at.Unix(), id); err != nil {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO deliveries (webhook_id, signal_id, delivered_at) VALUES (?, ?, ?)`,
+			webhookID, id, at.Unix()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE signals SET notified_at = COALESCE(notified_at, ?) WHERE id = ?`, at.Unix(), id); err != nil {
 			return err
 		}
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM deliveries WHERE signal_id IN (SELECT id FROM signals WHERE created_at < ?)`, forget.Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ---------- webhooks ----------
@@ -630,10 +682,17 @@ type Webhook struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// AddWebhook registers a destination.
+// AddWebhook registers a destination. It starts with signals found from
+// now on: the ones already found count as delivered to it, so a new webhook
+// is not sent the last day's history.
 func (s *Store) AddWebhook(ctx context.Context, url, format string) (Webhook, error) {
 	now := time.Now().UTC().Truncate(time.Second)
-	r, err := s.db.ExecContext(ctx, `INSERT INTO webhooks (url, format, created_at) VALUES (?, ?, ?)`, url, format, now.Unix())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Webhook{}, err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `INSERT INTO webhooks (url, format, created_at) VALUES (?, ?, ?)`, url, format, now.Unix())
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return Webhook{}, ErrExists
@@ -641,6 +700,14 @@ func (s *Store) AddWebhook(ctx context.Context, url, format string) (Webhook, er
 		return Webhook{}, err
 	}
 	id, _ := r.LastInsertId()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO deliveries (webhook_id, signal_id, delivered_at)
+		SELECT ?, id, ? FROM signals WHERE created_at >= ?`, id, now.Unix(), now.Add(-48*time.Hour).Unix()); err != nil {
+		return Webhook{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Webhook{}, err
+	}
 	return Webhook{ID: id, URL: url, Format: format, CreatedAt: now}, nil
 }
 
