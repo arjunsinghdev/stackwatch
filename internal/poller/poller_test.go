@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/ats"
-	"github.com/arjunsingh-glitch/stackwatch/internal/notify"
-	"github.com/arjunsingh-glitch/stackwatch/internal/store"
+	"github.com/arjunsinghdev/stackwatch/internal/ats"
+	"github.com/arjunsinghdev/stackwatch/internal/notify"
+	"github.com/arjunsinghdev/stackwatch/internal/store"
 )
 
 // board is a fake Greenhouse board whose jobs the test can change between polls.

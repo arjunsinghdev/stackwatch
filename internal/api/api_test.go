@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/ats"
-	"github.com/arjunsingh-glitch/stackwatch/internal/poller"
-	"github.com/arjunsingh-glitch/stackwatch/internal/store"
-	"github.com/arjunsingh-glitch/stackwatch/web"
+	"github.com/arjunsinghdev/stackwatch/internal/ats"
+	"github.com/arjunsinghdev/stackwatch/internal/poller"
+	"github.com/arjunsinghdev/stackwatch/internal/store"
+	"github.com/arjunsinghdev/stackwatch/web"
 )
 
 func newServer(t *testing.T, key string) (*httptest.Server, *store.Store) {

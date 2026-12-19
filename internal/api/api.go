@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/ats"
-	"github.com/arjunsingh-glitch/stackwatch/internal/notify"
-	"github.com/arjunsingh-glitch/stackwatch/internal/poller"
-	"github.com/arjunsingh-glitch/stackwatch/internal/store"
+	"github.com/arjunsinghdev/stackwatch/internal/ats"
+	"github.com/arjunsinghdev/stackwatch/internal/notify"
+	"github.com/arjunsinghdev/stackwatch/internal/poller"
+	"github.com/arjunsinghdev/stackwatch/internal/store"
 )
 
 // Server wires the HTTP handlers.

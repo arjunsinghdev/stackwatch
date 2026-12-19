@@ -59,7 +59,7 @@ docker compose up --build
 **Kubernetes**
 
 ```bash
-docker build -t ghcr.io/arjunsingh-glitch/stackwatch:0.1.0 .
+docker build -t ghcr.io/arjunsinghdev/stackwatch:0.1.0 .
 kubectl apply -k deploy/k8s
 kubectl -n stackwatch port-forward svc/stackwatch 8080:80
 ```

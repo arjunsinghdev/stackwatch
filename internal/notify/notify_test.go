@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/store"
+	"github.com/arjunsinghdev/stackwatch/internal/store"
 )
 
 func TestPublicIP(t *testing.T) {

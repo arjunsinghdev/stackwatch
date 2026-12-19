@@ -1,4 +1,4 @@
-module github.com/arjunsingh-glitch/stackwatch
+module github.com/arjunsinghdev/stackwatch
 
 go 1.26.0
 
