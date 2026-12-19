@@ -129,29 +129,38 @@ CREATE INDEX IF NOT EXISTS deliveries_signal ON deliveries(signal_id);
 `
 
 func (s *Store) migrate(ctx context.Context) error {
+	// One transaction, so the deliveries table never exists without the
+	// carry-over below (which would resend everything already delivered).
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var hadDeliveries int
-	if err := s.db.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'deliveries'`).Scan(&hadDeliveries); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, schema); err != nil {
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
 		return err
 	}
 	if hadDeliveries == 0 {
 		// Delivery used to be one flag per signal (notified_at) for all
 		// webhooks at once. Carry it over so nothing is sent twice.
-		if _, err := s.db.ExecContext(ctx, `
+		// Only recent signals matter: older ones are never resent.
+		if _, err := tx.ExecContext(ctx, `
 			INSERT OR IGNORE INTO deliveries (webhook_id, signal_id, delivered_at)
-			SELECT w.id, g.id, g.notified_at FROM webhooks w, signals g WHERE g.notified_at IS NOT NULL`); err != nil {
+			SELECT w.id, g.id, g.notified_at FROM webhooks w, signals g
+			WHERE g.notified_at IS NOT NULL AND g.created_at >= ?`, time.Now().Add(-48*time.Hour).Unix()); err != nil {
 			return err
 		}
 	}
 	// Columns added after the first release.
-	if _, err := s.db.ExecContext(ctx, `ALTER TABLE companies ADD COLUMN last_success_at INTEGER`); err != nil &&
+	if _, err := tx.ExecContext(ctx, `ALTER TABLE companies ADD COLUMN last_success_at INTEGER`); err != nil &&
 		!strings.Contains(err.Error(), "duplicate column") {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 // ---------- companies ----------
@@ -673,10 +682,17 @@ type Webhook struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// AddWebhook registers a destination.
+// AddWebhook registers a destination. It starts with signals found from
+// now on: the ones already found count as delivered to it, so a new webhook
+// is not sent the last day's history.
 func (s *Store) AddWebhook(ctx context.Context, url, format string) (Webhook, error) {
 	now := time.Now().UTC().Truncate(time.Second)
-	r, err := s.db.ExecContext(ctx, `INSERT INTO webhooks (url, format, created_at) VALUES (?, ?, ?)`, url, format, now.Unix())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Webhook{}, err
+	}
+	defer tx.Rollback()
+	r, err := tx.ExecContext(ctx, `INSERT INTO webhooks (url, format, created_at) VALUES (?, ?, ?)`, url, format, now.Unix())
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return Webhook{}, ErrExists
@@ -684,6 +700,14 @@ func (s *Store) AddWebhook(ctx context.Context, url, format string) (Webhook, er
 		return Webhook{}, err
 	}
 	id, _ := r.LastInsertId()
+	if _, err := tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO deliveries (webhook_id, signal_id, delivered_at)
+		SELECT ?, id, ? FROM signals WHERE created_at >= ?`, id, now.Unix(), now.Add(-48*time.Hour).Unix()); err != nil {
+		return Webhook{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Webhook{}, err
+	}
 	return Webhook{ID: id, URL: url, Format: format, CreatedAt: now}, nil
 }
 

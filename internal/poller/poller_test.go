@@ -330,3 +330,41 @@ func TestWebhooksAreDeliveredIndependently(t *testing.T) {
 		t.Fatalf("healthy webhook got %d posts, want 2", len(good.posts))
 	}
 }
+
+// A webhook added later starts with new signals, not the last day's history.
+func TestNewWebhookGetsNoBacklog(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	b := &board{}
+	gh := httptest.NewServer(http.StripPrefix("/v1/boards/acme/jobs", b))
+	defer gh.Close()
+	var mu sync.Mutex
+	var posts []string
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		posts = append(posts, string(body))
+		mu.Unlock()
+	}))
+	defer hook.Close()
+
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	st.AddCompany(ctx, "Acme", "greenhouse", "acme")
+	client := ats.NewClient()
+	client.Greenhouse = gh.URL
+	p := New(st, client)
+	p.Sender = notify.NewSender(true)
+
+	b.set(job(1, "SDR", "Sales", "", now))
+	p.PollAll(ctx, 0) // a signal, with no webhook yet
+	st.AddWebhook(ctx, hook.URL, "json")
+	b.set(job(1, "SDR", "Sales", "", now), job(2, "Account Executive", "Sales", "", now))
+	p.PollAll(ctx, 0)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(posts) != 1 || strings.Contains(posts[0], "SDR") || !strings.Contains(posts[0], "Account Executive") {
+		t.Fatalf("new webhook should get only the new signal: %q", posts)
+	}
+}

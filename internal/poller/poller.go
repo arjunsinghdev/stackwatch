@@ -256,41 +256,48 @@ func (p *Poller) pollCompany(ctx context.Context, c store.Company) (out companyR
 }
 
 // deliver sends each webhook the signals of the last day it has not
-// accepted yet. Webhooks are tracked one by one: one that is down does not
-// hold back the others, and it gets what it missed on a later pass.
+// accepted yet. Webhooks are tracked one by one, each with its own time
+// limit: one that is down or slow does not hold back the others, and it
+// gets what it missed on a later pass.
 func (p *Poller) deliver(ctx context.Context) {
 	if p.Sender == nil {
 		return
 	}
-	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
-	hooks, err := p.Store.ListWebhooks(dctx)
+	base := context.WithoutCancel(ctx)
+	lctx, cancel := context.WithTimeout(base, 10*time.Second)
+	hooks, err := p.Store.ListWebhooks(lctx)
+	cancel()
 	if err != nil {
 		p.Log.Warn("list webhooks", "err", err)
 		return
 	}
 	now := p.Now()
-	since := now.Add(-24 * time.Hour)
 	for _, h := range hooks {
-		sigs, err := p.Store.PendingSignals(dctx, h.ID, since, 500)
-		if err != nil {
-			p.Log.Warn("load signals for delivery", "webhook", h.ID, "err", err)
-			return
-		}
-		if len(sigs) == 0 {
-			continue
-		}
-		if err := p.Sender.Send(dctx, h, sigs); err != nil {
-			p.Log.Warn("webhook failed; will retry next pass", "webhook", h.ID, "err", err)
-			continue
-		}
-		ids := make([]int64, len(sigs))
-		for i, g := range sigs {
-			ids[i] = g.ID
-		}
-		if err := p.Store.MarkDelivered(dctx, h.ID, ids, now, now.Add(-48*time.Hour)); err != nil {
-			p.Log.Warn("mark delivered", "webhook", h.ID, "err", err)
-		}
+		p.deliverTo(base, h, now)
+	}
+}
+
+func (p *Poller) deliverTo(base context.Context, h store.Webhook, now time.Time) {
+	ctx, cancel := context.WithTimeout(base, 30*time.Second)
+	defer cancel()
+	sigs, err := p.Store.PendingSignals(ctx, h.ID, now.Add(-24*time.Hour), 500)
+	if err != nil {
+		p.Log.Warn("load signals for delivery", "webhook", h.ID, "err", err)
+		return
+	}
+	if len(sigs) == 0 {
+		return
+	}
+	if err := p.Sender.Send(ctx, h, sigs); err != nil {
+		p.Log.Warn("webhook failed; will retry next pass", "webhook", h.ID, "err", err)
+		return
+	}
+	ids := make([]int64, len(sigs))
+	for i, g := range sigs {
+		ids[i] = g.ID
+	}
+	if err := p.Store.MarkDelivered(ctx, h.ID, ids, now, now.Add(-48*time.Hour)); err != nil {
+		p.Log.Warn("mark delivered", "webhook", h.ID, "err", err)
 	}
 }
 
