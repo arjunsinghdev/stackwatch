@@ -22,6 +22,7 @@ func TestPrefilterChangesNothing(t *testing.T) {
 		`POSTGRESQL, PostgreSQL 16, Power BI, PowerBI, GPT-4, gpt4, Retrieval-Augmented Generation, RAG.`,
 		`ReactJS, react.js, using React, React/Redux, React Native, SwiftUI, PySpark, Apache Spark.`,
 		`go-to-market, a typical workday, outreach to prospects, guard rails, javascript.`,
+		`Experience with ſnowflake, poſtgreſql and the Kelvin sign in Kafka; İstanbul office.`,
 	}
 	if f := os.Getenv("STACKWATCH_CORPUS"); f != "" { // e.g. a dumped board, one job per line
 		b, err := os.ReadFile(f)

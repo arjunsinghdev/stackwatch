@@ -174,6 +174,10 @@ func (e *Extractor) Techs(text string) []Match {
 	// Lowercased once per text for the literal pre-check. Matching is done
 	// on the original text, so offsets in the excerpt stay right.
 	lower := strings.ToLower(text)
+	if strings.ContainsRune(lower, 'ſ') {
+		// (?i) folds long s to s, ToLower does not: keep the two in step.
+		lower = strings.ReplaceAll(lower, "ſ", "s")
+	}
 	for _, t := range e.techs {
 		if t.needs != nil && !containsAny(text, lower, t.needs) {
 			continue
