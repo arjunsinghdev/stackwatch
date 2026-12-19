@@ -75,26 +75,74 @@ func (c *Client) Provider(name string) (Provider, error) {
 // maxBody caps a response so one huge board cannot exhaust memory.
 const maxBody = 64 << 20
 
-func (c *Client) getJSON(ctx context.Context, url string, into any) error {
+func (c *Client) get(ctx context.Context, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "stackwatch/1.0 (+https://github.com/arjunsingh-glitch/stackwatch)")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return ErrBoardNotFound
+		return nil, ErrBoardNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("GET %s: %s: %s", url, resp.Status, strings.TrimSpace(string(b)))
+		return nil, fmt.Errorf("GET %s: %s: %s", url, resp.Status, strings.TrimSpace(string(b)))
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(into)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxBody {
+		return nil, fmt.Errorf("GET %s: response larger than %d MiB", url, maxBody>>20)
+	}
+	return b, nil
+}
+
+// Parse reads one board's API response, as fetched from BoardURL. It lets
+// a caller that does its own HTTP (the in-browser checker) share the
+// providers' parsing.
+func Parse(provider string, body []byte) ([]Job, error) {
+	switch strings.ToLower(provider) {
+	case "greenhouse":
+		return parseGreenhouse(body)
+	case "lever":
+		return parseLever(body)
+	case "ashby":
+		return parseAshby(body)
+	}
+	return nil, fmt.Errorf("unknown ATS %q (supported: %s)", provider, strings.Join(Supported, ", "))
+}
+
+// BoardURL is the API address of a board on a provider.
+func (c *Client) BoardURL(provider, board string) (string, error) {
+	b := pathEscape(board)
+	switch strings.ToLower(provider) {
+	case "greenhouse":
+		return fmt.Sprintf("%s/v1/boards/%s/jobs?content=true", c.Greenhouse, b), nil
+	case "lever":
+		return fmt.Sprintf("%s/v0/postings/%s?mode=json", c.Lever, b), nil
+	case "ashby":
+		return fmt.Sprintf("%s/posting-api/job-board/%s", c.Ashby, b), nil
+	}
+	return "", fmt.Errorf("unknown ATS %q (supported: %s)", provider, strings.Join(Supported, ", "))
+}
+
+func (c *Client) fetch(ctx context.Context, provider, board string) ([]Job, error) {
+	url, err := c.BoardURL(provider, board)
+	if err != nil {
+		return nil, err
+	}
+	body, err := c.get(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(provider, body)
 }
 
 // ---------- Greenhouse ----------
@@ -104,6 +152,10 @@ type greenhouse struct{ c *Client }
 func (greenhouse) Name() string { return "greenhouse" }
 
 func (g greenhouse) Fetch(ctx context.Context, board string) ([]Job, error) {
+	return g.c.fetch(ctx, "greenhouse", board)
+}
+
+func parseGreenhouse(body []byte) ([]Job, error) {
 	var out struct {
 		Jobs []struct {
 			ID             int64  `json:"id"`
@@ -119,8 +171,7 @@ func (g greenhouse) Fetch(ctx context.Context, board string) ([]Job, error) {
 			} `json:"departments"`
 		} `json:"jobs"`
 	}
-	url := fmt.Sprintf("%s/v1/boards/%s/jobs?content=true", g.c.Greenhouse, pathEscape(board))
-	if err := g.c.getJSON(ctx, url, &out); err != nil {
+	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
 	jobs := make([]Job, 0, len(out.Jobs))
@@ -150,6 +201,10 @@ type lever struct{ c *Client }
 func (lever) Name() string { return "lever" }
 
 func (l lever) Fetch(ctx context.Context, board string) ([]Job, error) {
+	return l.c.fetch(ctx, "lever", board)
+}
+
+func parseLever(body []byte) ([]Job, error) {
 	var out []struct {
 		ID               string `json:"id"`
 		Text             string `json:"text"`
@@ -167,8 +222,7 @@ func (l lever) Fetch(ctx context.Context, board string) ([]Job, error) {
 			Content string `json:"content"`
 		} `json:"lists"`
 	}
-	url := fmt.Sprintf("%s/v0/postings/%s?mode=json", l.c.Lever, pathEscape(board))
-	if err := l.c.getJSON(ctx, url, &out); err != nil {
+	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
 	jobs := make([]Job, 0, len(out))
@@ -204,6 +258,10 @@ type ashby struct{ c *Client }
 func (ashby) Name() string { return "ashby" }
 
 func (a ashby) Fetch(ctx context.Context, board string) ([]Job, error) {
+	return a.c.fetch(ctx, "ashby", board)
+}
+
+func parseAshby(body []byte) ([]Job, error) {
 	var out struct {
 		Jobs []struct {
 			ID               string `json:"id"`
@@ -217,8 +275,7 @@ func (a ashby) Fetch(ctx context.Context, board string) ([]Job, error) {
 			IsListed         *bool  `json:"isListed"`
 		} `json:"jobs"`
 	}
-	url := fmt.Sprintf("%s/posting-api/job-board/%s", a.c.Ashby, pathEscape(board))
-	if err := a.c.getJSON(ctx, url, &out); err != nil {
+	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
 	jobs := make([]Job, 0, len(out.Jobs))

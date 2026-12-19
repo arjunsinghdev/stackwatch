@@ -2,3 +2,5 @@
 *.db-*
 /stackwatch
 *.exe
+site/check.wasm
+site/wasm_exec.js

@@ -107,3 +107,12 @@ func TestCaseSensitiveNames(t *testing.T) {
 		t.Errorf("lowercase words are not the products: %v", got)
 	}
 }
+
+func TestTermIsTheMatchedText(t *testing.T) {
+	for _, m := range New(nil).Techs("Data lives in PostgreSQL; we ship C#/.NET services.") {
+		want := map[string]string{"postgres": "PostgreSQL", "csharp": "C#"}[m.Key]
+		if want != "" && m.Term != want {
+			t.Errorf("%s: term %q, want %q", m.Key, m.Term, want)
+		}
+	}
+}
