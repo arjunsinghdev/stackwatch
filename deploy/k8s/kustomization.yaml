@@ -7,5 +7,5 @@ resources:
 # Pin a real version: with IfNotPresent, a moving tag like "latest" would
 # never be re-pulled on a node that already has it. CI sets this to the commit.
 images:
-  - name: ghcr.io/arjunsingh-glitch/stackwatch
+  - name: ghcr.io/arjunsinghdev/stackwatch
     newTag: "0.1.0"

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/store"
+	"github.com/arjunsinghdev/stackwatch/internal/store"
 )
 
 // Sender posts signals to webhooks.

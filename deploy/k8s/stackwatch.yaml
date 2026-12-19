@@ -39,7 +39,7 @@ spec:
         fsGroup: 65532
       containers:
         - name: stackwatch
-          image: ghcr.io/arjunsingh-glitch/stackwatch # tag set in kustomization.yaml
+          image: ghcr.io/arjunsinghdev/stackwatch # tag set in kustomization.yaml
           imagePullPolicy: IfNotPresent
           args: ["serve"]
           ports:

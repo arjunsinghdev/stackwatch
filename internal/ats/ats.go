@@ -81,7 +81,7 @@ func (c *Client) get(ctx context.Context, url string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "stackwatch/1.0 (+https://github.com/arjunsingh-glitch/stackwatch)")
+	req.Header.Set("User-Agent", "stackwatch/1.0 (+https://github.com/arjunsinghdev/stackwatch)")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, err

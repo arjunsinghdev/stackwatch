@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/ats"
-	"github.com/arjunsingh-glitch/stackwatch/internal/signals"
+	"github.com/arjunsinghdev/stackwatch/internal/ats"
+	"github.com/arjunsinghdev/stackwatch/internal/signals"
 )
 
 func TestBuild(t *testing.T) {

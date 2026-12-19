@@ -34,13 +34,13 @@ jobs:
       - name: Build image
         run: |
           echo "TAG=ci-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
-          docker build --build-arg VERSION=${GITHUB_SHA::7} -t ghcr.io/arjunsingh-glitch/stackwatch:ci-${GITHUB_SHA::7} .
+          docker build --build-arg VERSION=${GITHUB_SHA::7} -t ghcr.io/arjunsinghdev/stackwatch:ci-${GITHUB_SHA::7} .
       - uses: helm/kind-action@v1
         with:
           cluster_name: ci
       - name: Load image and deploy
         run: |
-          kind load docker-image ghcr.io/arjunsingh-glitch/stackwatch:$TAG --name ci
+          kind load docker-image ghcr.io/arjunsinghdev/stackwatch:$TAG --name ci
           sed -i "s/newTag: .*/newTag: \"$TAG\"/" deploy/k8s/kustomization.yaml
           kubectl apply -k deploy/k8s
           kubectl -n stackwatch rollout status deploy/stackwatch --timeout=180s

@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/arjunsingh-glitch/stackwatch/internal/ats"
-	"github.com/arjunsingh-glitch/stackwatch/internal/notify"
-	"github.com/arjunsingh-glitch/stackwatch/internal/signals"
-	"github.com/arjunsingh-glitch/stackwatch/internal/store"
+	"github.com/arjunsinghdev/stackwatch/internal/ats"
+	"github.com/arjunsinghdev/stackwatch/internal/notify"
+	"github.com/arjunsinghdev/stackwatch/internal/signals"
+	"github.com/arjunsinghdev/stackwatch/internal/store"
 )
 
 // Poller does one pass over all companies at a time.
