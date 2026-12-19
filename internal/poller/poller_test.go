@@ -368,3 +368,58 @@ func TestNewWebhookGetsNoBacklog(t *testing.T) {
 		t.Fatalf("new webhook should get only the new signal: %q", posts)
 	}
 }
+
+// A board that stays gone has its jobs closed; a short 404 closes nothing,
+// and the jobs reopen, without new signals, if the board comes back.
+func TestRemovedBoardClosesItsJobs(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	b := &board{}
+	var mu sync.Mutex
+	gone := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if gone {
+			http.NotFound(w, r)
+			return
+		}
+		b.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	c, _ := st.AddCompany(ctx, "Acme", "greenhouse", "acme")
+	client := ats.NewClient()
+	client.Greenhouse = srv.URL
+	p := New(st, client)
+	p.Now = func() time.Time { return now }
+	setGone := func(v bool) { mu.Lock(); gone = v; mu.Unlock() }
+	open := func() int { got, _ := st.GetCompany(ctx, c.ID); return got.OpenJobs }
+
+	b.set(job(1, "SDR", "Sales", "", now), job(2, "Engineer", "Eng", "", now))
+	p.PollAll(ctx, 0)
+
+	setGone(true)
+	now = now.Add(6 * time.Hour)
+	if sum, _ := p.PollAll(ctx, 0); sum.Errors != 1 || sum.Closed != 0 || open() != 2 {
+		t.Fatalf("a short 404 must close nothing: %+v, open %d", sum, open())
+	}
+	now = now.Add(72 * time.Hour)
+	if sum, _ := p.PollAll(ctx, 0); sum.Errors != 1 || sum.Closed != 2 || open() != 0 {
+		t.Fatalf("a board gone for days must close its jobs: %+v, open %d", sum, open())
+	}
+	got, _ := st.GetCompany(ctx, c.ID)
+	if !strings.Contains(got.LastError, "closed") {
+		t.Errorf("last error should say the jobs were closed: %q", got.LastError)
+	}
+	if sum, _ := p.PollAll(ctx, 0); sum.Closed != 0 {
+		t.Fatalf("closing again: %+v", sum)
+	}
+
+	setGone(false)
+	now = now.Add(6 * time.Hour)
+	if sum, _ := p.PollAll(ctx, 0); sum.NewJobs != 0 || sum.Signals != 0 || open() != 2 {
+		t.Fatalf("returning board should reopen its jobs quietly: %+v, open %d", sum, open())
+	}
+}

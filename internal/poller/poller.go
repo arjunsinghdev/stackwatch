@@ -30,6 +30,7 @@ type Poller struct {
 	GrowthWindow    time.Duration // window for "opened N roles" spikes
 	GrowthThreshold int           // roles in one department that count as a spike
 	GrowthSharePct  int           // ...and the share of that department's open roles they must be
+	BoardGoneAfter  time.Duration // a board missing (404) this long after its last good sync has its jobs closed
 	Now             func() time.Time
 
 	mu      sync.Mutex // one pass at a time
@@ -41,7 +42,7 @@ type Poller struct {
 func New(st *store.Store, client *ats.Client) *Poller {
 	return &Poller{
 		Store: st, ATS: client, Extractor: signals.New(nil), Sender: notify.NewSender(false),
-		Log: slog.Default(), Concurrency: 3, GrowthWindow: 14 * 24 * time.Hour, GrowthThreshold: 3, GrowthSharePct: 50,
+		Log: slog.Default(), Concurrency: 3, GrowthWindow: 14 * 24 * time.Hour, GrowthThreshold: 3, GrowthSharePct: 50, BoardGoneAfter: 72 * time.Hour,
 		Now: func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -162,6 +163,20 @@ func (p *Poller) pollCompany(ctx context.Context, c store.Company) (out companyR
 	fctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	jobs, err := prov.Fetch(fctx, c.Board)
+	if errors.Is(err, ats.ErrBoardNotFound) && c.LastSuccessAt != nil && p.BoardGoneAfter > 0 &&
+		now.Sub(*c.LastSuccessAt) >= p.BoardGoneAfter {
+		// The company deleted the board or moved to another ATS. Its roles
+		// are not open any more; leaving them open would keep them in the
+		// counts and the growth maths forever. A 404 that lasts less than
+		// BoardGoneAfter (an outage, a renamed board being fixed) closes
+		// nothing, and the jobs reopen if the board comes back.
+		n, cerr := p.Store.CloseAllJobs(ctx, c.ID, now)
+		if cerr != nil {
+			return companyResult{err: cerr}
+		}
+		return companyResult{closed: n, err: fmt.Errorf("%w since %s; its open jobs were closed",
+			err, c.LastSuccessAt.Format("2006-01-02"))}
+	}
 	if err != nil {
 		return companyResult{err: err}
 	}

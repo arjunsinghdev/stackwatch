@@ -275,6 +275,17 @@ func (s *Store) MarkPolled(ctx context.Context, id int64, at time.Time, pollErr 
 	return err
 }
 
+// CloseAllJobs closes every open job of a company, for a board that is gone.
+// The jobs reopen if the board comes back.
+func (s *Store) CloseAllJobs(ctx context.Context, companyID int64, at time.Time) (int, error) {
+	r, err := s.db.ExecContext(ctx, `UPDATE jobs SET closed_at = ? WHERE company_id = ? AND closed_at IS NULL`, at.Unix(), companyID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := r.RowsAffected()
+	return int(n), nil
+}
+
 // ---------- jobs ----------
 
 // JobInput is a job as fetched from a board.
