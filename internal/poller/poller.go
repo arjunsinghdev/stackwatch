@@ -255,10 +255,9 @@ func (p *Poller) pollCompany(ctx context.Context, c store.Company) (out companyR
 	return companyResult{signals: count, newJobs: len(res.New), closed: res.Closed}
 }
 
-// deliver sends every signal of the last day that no webhook has received
-// yet, so a delivery that failed (receiver down, shutdown, cancelled
-// request) is retried on the next pass. Signals are marked delivered only
-// when every webhook accepted them.
+// deliver sends each webhook the signals of the last day it has not
+// accepted yet. Webhooks are tracked one by one: one that is down does not
+// hold back the others, and it gets what it missed on a later pass.
 func (p *Poller) deliver(ctx context.Context) {
 	if p.Sender == nil {
 		return
@@ -270,29 +269,28 @@ func (p *Poller) deliver(ctx context.Context) {
 		p.Log.Warn("list webhooks", "err", err)
 		return
 	}
-	if len(hooks) == 0 {
-		return
-	}
-	sigs, err := p.Store.PendingSignals(dctx, p.Now().Add(-24*time.Hour), 500)
-	if err != nil {
-		p.Log.Warn("load signals for delivery", "err", err)
-		return
-	}
-	if len(sigs) == 0 {
-		return
-	}
+	now := p.Now()
+	since := now.Add(-24 * time.Hour)
 	for _, h := range hooks {
-		if err := p.Sender.Send(dctx, h, sigs); err != nil {
-			p.Log.Warn("webhook failed; will retry next pass", "webhook", h.ID, "err", err)
+		sigs, err := p.Store.PendingSignals(dctx, h.ID, since, 500)
+		if err != nil {
+			p.Log.Warn("load signals for delivery", "webhook", h.ID, "err", err)
 			return
 		}
-	}
-	ids := make([]int64, len(sigs))
-	for i, g := range sigs {
-		ids[i] = g.ID
-	}
-	if err := p.Store.MarkNotified(dctx, ids, p.Now()); err != nil {
-		p.Log.Warn("mark notified", "err", err)
+		if len(sigs) == 0 {
+			continue
+		}
+		if err := p.Sender.Send(dctx, h, sigs); err != nil {
+			p.Log.Warn("webhook failed; will retry next pass", "webhook", h.ID, "err", err)
+			continue
+		}
+		ids := make([]int64, len(sigs))
+		for i, g := range sigs {
+			ids[i] = g.ID
+		}
+		if err := p.Store.MarkDelivered(dctx, h.ID, ids, now, now.Add(-48*time.Hour)); err != nil {
+			p.Log.Warn("mark delivered", "webhook", h.ID, "err", err)
+		}
 	}
 }
 

@@ -256,3 +256,77 @@ func TestSlug(t *testing.T) {
 		t.Errorf("non-ASCII departments must get distinct keys: %q %q", a, b)
 	}
 }
+
+// One webhook that is down must not hold back the others, nor make them
+// receive the same signals again; it gets what it missed once it is back.
+func TestWebhooksAreDeliveredIndependently(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	b := &board{}
+	gh := httptest.NewServer(http.StripPrefix("/v1/boards/acme/jobs", b))
+	defer gh.Close()
+
+	type hook struct {
+		mu    sync.Mutex
+		down  bool
+		posts []string
+	}
+	serve := func(h *hook) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.down {
+				http.Error(w, "gone", http.StatusInternalServerError)
+				return
+			}
+			h.posts = append(h.posts, string(body))
+		}))
+	}
+	good, bad := &hook{}, &hook{down: true}
+	goodSrv, badSrv := serve(good), serve(bad)
+	defer goodSrv.Close()
+	defer badSrv.Close()
+
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	st.AddCompany(ctx, "Acme", "greenhouse", "acme")
+	st.AddWebhook(ctx, badSrv.URL, "json") // first, so a failure here used to stop the loop
+	st.AddWebhook(ctx, goodSrv.URL, "json")
+	client := ats.NewClient()
+	client.Greenhouse = gh.URL
+	p := New(st, client)
+	p.Sender = notify.NewSender(true)
+	p.Now = func() time.Time { return now }
+
+	b.set(job(1, "SDR", "Sales", "", now))
+	if _, err := p.PollAll(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	b.set(job(1, "SDR", "Sales", "", now), job(2, "Account Executive", "Sales", "", now))
+	if _, err := p.PollAll(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	good.mu.Lock()
+	if len(good.posts) != 2 || strings.Contains(good.posts[1], "SDR") {
+		t.Fatalf("healthy webhook: want 2 posts, the second without the first signal again; got %q", good.posts)
+	}
+	good.mu.Unlock()
+
+	bad.mu.Lock()
+	bad.down = false
+	bad.mu.Unlock()
+	if _, err := p.PollAll(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	bad.mu.Lock()
+	defer bad.mu.Unlock()
+	if len(bad.posts) != 1 || !strings.Contains(bad.posts[0], "SDR") || !strings.Contains(bad.posts[0], "Account Executive") {
+		t.Fatalf("recovered webhook should get everything it missed in one post: %q", bad.posts)
+	}
+	good.mu.Lock()
+	defer good.mu.Unlock()
+	if len(good.posts) != 2 {
+		t.Fatalf("healthy webhook got %d posts, want 2", len(good.posts))
+	}
+}
