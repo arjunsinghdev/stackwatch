@@ -21,6 +21,8 @@ jobs:
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
       - run: go test -race -count=1 ./...
+      - name: Build the in-browser checker
+        run: GOOS=js GOARCH=wasm go vet ./cmd/check && GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/check
 
   kubernetes:
     # Builds the image, loads it into a throwaway kind cluster, deploys the

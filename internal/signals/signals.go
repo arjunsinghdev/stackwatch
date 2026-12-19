@@ -25,6 +25,7 @@ type Match struct {
 	Label    string `json:"label"`
 	Category string `json:"category"`
 	Evidence string `json:"evidence"`
+	Term     string `json:"term,omitempty"` // the words that matched, for technologies
 }
 
 // Role is a rule over job titles.
@@ -83,7 +84,7 @@ func New(dict []Tech) *Extractor {
 		}
 		// \b does not work next to symbols like "#" or ".", so use explicit
 		// non-word lookaround emulation: start or a non-word char on each side.
-		pat := flags + `(?:^|[^A-Za-z0-9_])(?:` + strings.Join(t.Patterns, "|") + `)(?:$|[^A-Za-z0-9_])`
+		pat := flags + `(?:^|[^A-Za-z0-9_])(` + strings.Join(t.Patterns, "|") + `)(?:$|[^A-Za-z0-9_])`
 		e.techs = append(e.techs, compiled{Tech: t, re: regexp.MustCompile(pat), needs: needs(t)})
 	}
 	return e
@@ -182,13 +183,13 @@ func (e *Extractor) Techs(text string) []Match {
 		if t.needs != nil && !containsAny(text, lower, t.needs) {
 			continue
 		}
-		loc := t.re.FindStringIndex(text)
+		loc := t.re.FindStringSubmatchIndex(text)
 		if loc == nil {
 			continue
 		}
 		out = append(out, Match{
 			Kind: KindTech, Key: t.Key, Label: t.Label, Category: t.Category,
-			Evidence: excerpt(text, loc[0], loc[1], 90),
+			Evidence: excerpt(text, loc[0], loc[1], 90), Term: text[loc[2]:loc[3]],
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })

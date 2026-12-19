@@ -8,6 +8,8 @@ Stackwatch watches the public job boards of the companies you sell to and turns 
 
 ![Stackwatch dashboard](docs/dashboard.jpg)
 
+**Try it without installing anything:** [arjunsinghdev.github.io/stackwatch](https://arjunsinghdev.github.io/stackwatch/) reads any company's job board in your browser and shows its stack, growing teams and key hires. It runs the same Go code as the server, compiled to WebAssembly (`cmd/check`, `site/`).
+
 ## What it finds
 
 | Signal | Example |
