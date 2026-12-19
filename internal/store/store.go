@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS companies (
   created_at     INTEGER NOT NULL,
   last_polled_at INTEGER,
   last_success_at INTEGER,
+  not_found_since INTEGER,
   last_error     TEXT NOT NULL DEFAULT '',
   UNIQUE (ats, board)
 );
@@ -156,9 +157,11 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	// Columns added after the first release.
-	if _, err := tx.ExecContext(ctx, `ALTER TABLE companies ADD COLUMN last_success_at INTEGER`); err != nil &&
-		!strings.Contains(err.Error(), "duplicate column") {
-		return err
+	for _, col := range []string{"last_success_at", "not_found_since"} {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE companies ADD COLUMN `+col+` INTEGER`); err != nil &&
+			!strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -275,6 +278,27 @@ func (s *Store) MarkPolled(ctx context.Context, id int64, at time.Time, pollErr 
 	return err
 }
 
+// MarkNotFound records that a company's board answered 404 and returns
+// since when it has done so without a successful sync in between.
+func (s *Store) MarkNotFound(ctx context.Context, companyID int64, at time.Time) (time.Time, error) {
+	var since int64
+	err := s.db.QueryRowContext(ctx,
+		`UPDATE companies SET not_found_since = COALESCE(not_found_since, ?) WHERE id = ? RETURNING not_found_since`,
+		at.Unix(), companyID).Scan(&since)
+	return time.Unix(since, 0).UTC(), err
+}
+
+// CloseAllJobs closes every open job of a company, for a board that is gone.
+// The jobs reopen if the board comes back.
+func (s *Store) CloseAllJobs(ctx context.Context, companyID int64, at time.Time) (int, error) {
+	r, err := s.db.ExecContext(ctx, `UPDATE jobs SET closed_at = ? WHERE company_id = ? AND closed_at IS NULL`, at.Unix(), companyID)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := r.RowsAffected()
+	return int(n), nil
+}
+
 // ---------- jobs ----------
 
 // JobInput is a job as fetched from a board.
@@ -375,7 +399,7 @@ func (s *Store) SyncJobs(ctx context.Context, companyID int64, jobs []JobInput, 
 			return res, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE companies SET last_success_at = ? WHERE id = ?`, ts, companyID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE companies SET last_success_at = ?, not_found_since = NULL WHERE id = ?`, ts, companyID); err != nil {
 		return res, err
 	}
 	return res, tx.Commit()

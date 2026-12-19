@@ -37,6 +37,7 @@ Greenhouse / Lever / Ashby public job-board APIs
 - **One static Go binary.** The dashboard is embedded. The pure-Go SQLite driver means no CGO and no database server.
 - **Polite polling.** It uses the vendors' public board APIs, the same ones careers pages are built on, at most once a minute (default every 6 hours).
 - **First poll is a baseline.** Importing a board builds the profile without flooding you with year-old "news". Only recent roles become signals.
+- **Boards that go away.** If a board answers 404 for 3 days after its last good sync (the company deleted it or changed ATS), its jobs are closed. They reopen if it comes back.
 
 ## Run it
 
@@ -109,7 +110,6 @@ go test ./...    # unit tests + an end-to-end test against fake job boards and a
 - Push signals into HubSpot and Salesforce, not only Slack
 - Customer-defined signals ("tell me when anyone hires for Snowflake")
 - LLM summaries of what a batch of roles says about a company's plans
-- Close the jobs of a board that has been gone for several polls in a row
 
 ## Support
 
