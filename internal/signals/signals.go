@@ -4,6 +4,7 @@ package signals
 
 import (
 	"regexp"
+	"regexp/syntax"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -50,6 +51,18 @@ var roles = []Role{
 type compiled struct {
 	Tech
 	re *regexp.Regexp
+	// needs holds strings of which at least one appears in any text the
+	// pattern matches; nil means no such hint could be derived. Checking
+	// them is far cheaper than running the regexp, whose leading boundary
+	// group stops Go from skipping ahead on a literal prefix.
+	needs []need
+}
+
+// need is one hint: a literal that is either case-insensitive (stored
+// lowercase, checked against the lowercased text) or exact.
+type need struct {
+	s     string
+	exact bool
 }
 
 // Extractor finds signals in jobs. It is safe for concurrent use.
@@ -71,16 +84,100 @@ func New(dict []Tech) *Extractor {
 		// \b does not work next to symbols like "#" or ".", so use explicit
 		// non-word lookaround emulation: start or a non-word char on each side.
 		pat := flags + `(?:^|[^A-Za-z0-9_])(?:` + strings.Join(t.Patterns, "|") + `)(?:$|[^A-Za-z0-9_])`
-		e.techs = append(e.techs, compiled{Tech: t, re: regexp.MustCompile(pat)})
+		e.techs = append(e.techs, compiled{Tech: t, re: regexp.MustCompile(pat), needs: needs(t)})
 	}
 	return e
+}
+
+// needs returns lowercase literals one of which every match of the tech
+// must contain, or nil if some pattern has no such literal.
+func needs(t Tech) []need {
+	flags := syntax.Perl
+	if !t.CaseSensitive {
+		flags |= syntax.FoldCase
+	}
+	var out []need
+	for _, p := range t.Patterns {
+		re, err := syntax.Parse(p, flags)
+		if err != nil {
+			return nil
+		}
+		lits, ok := required(re.Simplify())
+		if !ok {
+			return nil
+		}
+		out = append(out, lits...)
+	}
+	return out
+}
+
+// required finds strings of which every match of re contains one. ok is
+// false when it cannot say (e.g. the match may be empty or is a class).
+func required(re *syntax.Regexp) (lits []need, ok bool) {
+	switch re.Op {
+	case syntax.OpLiteral:
+		if len(re.Rune) < 2 {
+			return nil, false
+		}
+		if re.Flags&syntax.FoldCase == 0 {
+			return []need{{s: string(re.Rune), exact: true}}, true
+		}
+		return []need{{s: strings.ToLower(string(re.Rune))}}, true
+	case syntax.OpCapture, syntax.OpPlus:
+		return required(re.Sub[0])
+	case syntax.OpRepeat:
+		if re.Min < 1 {
+			return nil, false
+		}
+		return required(re.Sub[0])
+	case syntax.OpAlternate:
+		for _, sub := range re.Sub {
+			l, ok := required(sub)
+			if !ok {
+				return nil, false
+			}
+			lits = append(lits, l...)
+		}
+		return lits, true
+	case syntax.OpConcat:
+		// Any one part is enough; prefer the part whose shortest literal is
+		// longest, as it filters best.
+		best := -1
+		for _, sub := range re.Sub {
+			l, ok := required(sub)
+			if !ok {
+				continue
+			}
+			if m := shortest(l); m > best {
+				best, lits = m, l
+			}
+		}
+		return lits, best >= 0
+	}
+	return nil, false
+}
+
+func shortest(ns []need) int {
+	n := -1
+	for _, x := range ns {
+		if n < 0 || len(x.s) < n {
+			n = len(x.s)
+		}
+	}
+	return n
 }
 
 // Techs returns the technologies mentioned in text, sorted by key, each with
 // a short excerpt around its first mention.
 func (e *Extractor) Techs(text string) []Match {
 	var out []Match
+	// Lowercased once per text for the literal pre-check. Matching is done
+	// on the original text, so offsets in the excerpt stay right.
+	lower := strings.ToLower(text)
 	for _, t := range e.techs {
+		if t.needs != nil && !containsAny(text, lower, t.needs) {
+			continue
+		}
 		loc := t.re.FindStringIndex(text)
 		if loc == nil {
 			continue
@@ -92,6 +189,15 @@ func (e *Extractor) Techs(text string) []Match {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
+}
+
+func containsAny(text, lower string, ns []need) bool {
+	for _, n := range ns {
+		if n.exact && strings.Contains(text, n.s) || !n.exact && strings.Contains(lower, n.s) {
+			return true
+		}
+	}
+	return false
 }
 
 // Roles returns the role categories a job title falls into.
