@@ -7,13 +7,21 @@
     greenhouse: (b) => `https://boards-api.greenhouse.io/v1/boards/${b}/jobs?content=true`,
     lever: (b) => `https://api.lever.co/v0/postings/${b}?mode=json`,
     ashby: (b) => `https://api.ashbyhq.com/posting-api/job-board/${b}`,
+    "lever-eu": (b) => `https://api.eu.lever.co/v0/postings/${b}?mode=json`,
   };
+  // Providers tried when the board's host is not known. EU Lever boards are
+  // reached only from a jobs.eu.lever.co link.
+  const DETECT = ["greenhouse", "lever", "ashby"];
+  // What each provider's response is parsed as.
+  const FORMAT = { greenhouse: "greenhouse", lever: "lever", ashby: "ashby", "lever-eu": "lever" };
   const PAGE = {
     greenhouse: (b) => `https://job-boards.greenhouse.io/${b}`,
     lever: (b) => `https://jobs.lever.co/${b}`,
     ashby: (b) => `https://jobs.ashbyhq.com/${b}`,
+    "lever-eu": (b) => `https://jobs.eu.lever.co/${b}`,
   };
-  const NICE = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" };
+  const NICE = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", "lever-eu": "Lever (EU)" };
+  const SLD = new Set(["co", "com", "ac", "org", "net", "gov", "edu", "ltd", "plc"]);
   const CATS = {
     crm: "CRM", "sales-tool": "Sales tools", marketing: "Marketing", support: "Support", data: "Data",
     bi: "BI", cloud: "Cloud", devops: "DevOps", database: "Databases", language: "Languages",
@@ -26,6 +34,10 @@
   const worker = new Worker("worker.js");
   let seq = 0;
   const waiting = new Map();
+  worker.onerror = (e) => {
+    e.preventDefault();
+    for (const [id, w] of waiting) { waiting.delete(id); w({ error: "the checker failed to start" }); }
+  };
   worker.onmessage = ({ data }) => {
     if (data.techs) $("tech-count").textContent = data.techs;
     const w = waiting.get(data.id);
@@ -43,23 +55,31 @@
     let m = s.match(/(?:job-)?boards(?:\.eu)?\.greenhouse\.io\/(?:embed\/job_board\?for=)?([\w.-]+)/i)
       || s.match(/boards-api\.greenhouse\.io\/v1\/boards\/([\w.-]+)/i);
     if (m) return { ats: "greenhouse", board: m[1] };
+    if ((m = s.match(/jobs\.eu\.lever\.co\/([\w.-]+)/i))) return { ats: "lever-eu", board: m[1] };
     if ((m = s.match(/jobs\.lever\.co\/([\w.-]+)/i))) return { ats: "lever", board: m[1] };
-    if ((m = s.match(/jobs\.ashbyhq\.com\/([\w.%-]+)/i))) return { ats: "ashby", board: decodeURIComponent(m[1]) };
-    if ((m = s.match(/^(greenhouse|lever|ashby):([\w.-]+)$/i))) return { ats: m[1].toLowerCase(), board: m[2] };
+    if ((m = s.match(/jobs\.ashbyhq\.com\/([^/?#]+)/i))) return { ats: "ashby", board: decode(m[1]) };
+    if ((m = s.match(/^(greenhouse|lever|ashby|lever-eu):(.+)$/i))) return { ats: m[1].toLowerCase(), board: m[2] };
     s = s.replace(/^[a-z]+:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0];
-    if (s.includes(".")) s = s.split(".").slice(0, -1).pop() || s;
+    if (s.includes(".")) {
+      const parts = s.split(".").slice(0, -1); // drop the top-level domain
+      if (parts.length > 1 && SLD.has(parts.at(-1))) parts.pop(); // monzo.co.uk
+      s = parts.pop() || s;
+    }
     s = s.toLowerCase().replace(/[^a-z0-9._-]/g, "");
     return s ? { ats: null, board: s } : null;
   }
+  function decode(x) { try { return decodeURIComponent(x); } catch { return x; } }
   const pretty = (b) => b.replace(/[-_.]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
   // ---------- fetching, with bytes received shown ----------
-  let received = 0;
-  const showBytes = (who) => {
+  // Every status write checks it still belongs to the latest run.
+  let running = 0;
+  const say = (mine, text) => {
+    if (mine !== running) return;
     $("status").className = "status";
-    $("status").textContent = `Reading ${who}… ${(received / 1048576).toFixed(1)} MB received`;
+    $("status").textContent = text;
   };
-  async function fetchBoard(ats, board, who) {
+  async function fetchBoard(ats, board, progress) {
     const res = await fetch(API[ats](encodeURIComponent(board)), { headers: { Accept: "application/json" } });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`${NICE[ats]} answered ${res.status}`);
@@ -69,29 +89,30 @@
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      received += value.length;
       text += dec.decode(value, { stream: true });
-      showBytes(who);
+      progress(value.length);
     }
     return text + dec.decode();
   }
 
   // check reads the named board, or all three providers, keeping the board
   // with the most open roles (companies that switch ATS leave stale ones).
-  async function check(input) {
-    const want = input.ats ? [input.ats] : Object.keys(API);
+  async function check(input, mine) {
+    const want = input.ats ? [input.ats] : DETECT;
     const who = input.ats ? `${pretty(input.board)} on ${NICE[input.ats]}` : `${pretty(input.board)} on Greenhouse, Lever and Ashby`;
-    received = 0;
-    showBytes(who);
-    const bodies = await Promise.allSettled(want.map((a) => fetchBoard(a, input.board, who)));
+    let received = 0;
+    const progress = (n) => { received += n; say(mine, `Reading ${who}… ${(received / 1048576).toFixed(1)} MB received`); };
+    progress(0);
+    const bodies = await Promise.allSettled(want.map((a) => fetchBoard(a, input.board, progress)));
     let best = null, lastErr = null;
     for (let i = 0; i < want.length; i++) {
       const r = bodies[i];
       if (r.status === "rejected") { lastErr = r.reason; continue; }
       if (r.value === null) continue;
-      $("status").textContent = `Reading ${who}… finding signals`;
-      const out = await ask({ ats: want[i], board: input.board, company: pretty(input.board), body: r.value });
+      say(mine, `Reading ${who}… finding signals`);
+      const out = await ask({ ats: FORMAT[want[i]], board: input.board, company: pretty(input.board), body: r.value });
       if (out.error) { lastErr = new Error(out.error); continue; }
+      out.report.ats = want[i];
       if (!best || out.report.open_jobs > best.open_jobs) best = out.report;
     }
     if (best) return best;
@@ -234,22 +255,23 @@
   }
 
   // ---------- wiring ----------
-  let running = 0;
+  let lastKey = null;
   async function run(q, { push = false, example = false } = {}) {
     const input = parse(q);
     if (!input) return;
+    lastKey = input.ats ? `${input.ats}:${input.board}` : input.board;
     const mine = ++running;
     $("go").disabled = true;
     $("r-kicker").textContent = `Reading ${pretty(input.board)}'s job board…`;
     $("result").setAttribute("aria-busy", "true");
     try {
-      const r = await check(input);
+      const r = await check(input, mine);
       if (mine !== running) return;
       render(r, example);
       $("status").textContent = "";
       if (!example) {
         const url = new URL(location.href);
-        url.search = "?c=" + encodeURIComponent(input.ats ? `${input.ats}:${input.board}` : input.board);
+        url.search = "?c=" + encodeURIComponent(lastKey);
         url.hash = "";
         history[push ? "pushState" : "replaceState"](null, "", url);
         document.title = `${r.company} on Stackwatch`;
@@ -264,9 +286,12 @@
     }
   }
 
+  // fromURL runs the check named in ?c=, or the example. A pop that only
+  // changes the #fragment (the nav links) does not run it again.
   function fromURL() {
     const c = new URLSearchParams(location.search).get("c");
-    if (c) { $("q").value = c.replace(/^(greenhouse|lever|ashby):/, ""); run(c); }
+    if ((c || DEFAULT) === lastKey) return;
+    if (c) { $("q").value = c.replace(/^(greenhouse|lever|ashby|lever-eu):/, ""); run(c); }
     else run(DEFAULT, { example: true });
   }
 
