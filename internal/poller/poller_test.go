@@ -400,26 +400,42 @@ func TestRemovedBoardClosesItsJobs(t *testing.T) {
 	b.set(job(1, "SDR", "Sales", "", now), job(2, "Engineer", "Eng", "", now))
 	p.PollAll(ctx, 0)
 
+	// Days of other errors (the poller or the network down), then one 404:
+	// that is not "gone for 3 days".
+	now = now.Add(5 * 24 * time.Hour)
 	setGone(true)
-	now = now.Add(6 * time.Hour)
 	if sum, _ := p.PollAll(ctx, 0); sum.Errors != 1 || sum.Closed != 0 || open() != 2 {
+		t.Fatalf("the first 404 must close nothing, however old the last sync: %+v, open %d", sum, open())
+	}
+	now = now.Add(6 * time.Hour)
+	if sum, _ := p.PollAll(ctx, 0); sum.Closed != 0 || open() != 2 {
 		t.Fatalf("a short 404 must close nothing: %+v, open %d", sum, open())
 	}
-	now = now.Add(72 * time.Hour)
+	now = now.Add(66 * time.Hour)
 	if sum, _ := p.PollAll(ctx, 0); sum.Errors != 1 || sum.Closed != 2 || open() != 0 {
 		t.Fatalf("a board gone for days must close its jobs: %+v, open %d", sum, open())
 	}
 	got, _ := st.GetCompany(ctx, c.ID)
-	if !strings.Contains(got.LastError, "closed") {
+	if !strings.Contains(got.LastError, "closed its 2 open jobs") {
 		t.Errorf("last error should say the jobs were closed: %q", got.LastError)
 	}
 	if sum, _ := p.PollAll(ctx, 0); sum.Closed != 0 {
 		t.Fatalf("closing again: %+v", sum)
+	}
+	if got, _ := st.GetCompany(ctx, c.ID); strings.Contains(got.LastError, "closed") {
+		t.Errorf("later passes should not report closing again: %q", got.LastError)
 	}
 
 	setGone(false)
 	now = now.Add(6 * time.Hour)
 	if sum, _ := p.PollAll(ctx, 0); sum.NewJobs != 0 || sum.Signals != 0 || open() != 2 {
 		t.Fatalf("returning board should reopen its jobs quietly: %+v, open %d", sum, open())
+	}
+
+	// A good sync resets the clock: a new 404 starts counting again.
+	setGone(true)
+	now = now.Add(6 * time.Hour)
+	if sum, _ := p.PollAll(ctx, 0); sum.Closed != 0 || open() != 2 {
+		t.Fatalf("404 after a good sync must start a new 3 days: %+v", sum)
 	}
 }

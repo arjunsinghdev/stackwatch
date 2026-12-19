@@ -163,19 +163,29 @@ func (p *Poller) pollCompany(ctx context.Context, c store.Company) (out companyR
 	fctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	jobs, err := prov.Fetch(fctx, c.Board)
-	if errors.Is(err, ats.ErrBoardNotFound) && c.LastSuccessAt != nil && p.BoardGoneAfter > 0 &&
-		now.Sub(*c.LastSuccessAt) >= p.BoardGoneAfter {
-		// The company deleted the board or moved to another ATS. Its roles
-		// are not open any more; leaving them open would keep them in the
-		// counts and the growth maths forever. A 404 that lasts less than
-		// BoardGoneAfter (an outage, a renamed board being fixed) closes
-		// nothing, and the jobs reopen if the board comes back.
+	if errors.Is(err, ats.ErrBoardNotFound) && c.LastSuccessAt != nil && p.BoardGoneAfter > 0 {
+		// The company may have deleted the board or moved to another ATS.
+		// Once it has answered 404 on every poll for BoardGoneAfter, its
+		// roles are not open any more; left open they would stay in the
+		// counts and the growth maths for good. A shorter 404 (an outage, a
+		// renamed board being fixed) closes nothing, other errors do not
+		// count either way, and the jobs reopen if the board comes back.
+		since, merr := p.Store.MarkNotFound(ctx, c.ID, now)
+		if merr != nil {
+			return companyResult{err: merr}
+		}
+		if now.Sub(since) < p.BoardGoneAfter {
+			return companyResult{err: err}
+		}
 		n, cerr := p.Store.CloseAllJobs(ctx, c.ID, now)
 		if cerr != nil {
 			return companyResult{err: cerr}
 		}
-		return companyResult{closed: n, err: fmt.Errorf("%w since %s; its open jobs were closed",
-			err, c.LastSuccessAt.Format("2006-01-02"))}
+		msg := fmt.Errorf("%w since %s", err, since.Format("2006-01-02"))
+		if n > 0 {
+			msg = fmt.Errorf("%w; closed its %d open jobs", msg, n)
+		}
+		return companyResult{closed: n, err: msg}
 	}
 	if err != nil {
 		return companyResult{err: err}
