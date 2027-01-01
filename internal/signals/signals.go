@@ -28,7 +28,9 @@ type Match struct {
 	Term     string `json:"term,omitempty"` // the words that matched, for technologies
 }
 
-// Role is a rule over job titles.
+// Role is a rule over job titles. Boards write the same role both ways round
+// ("Director of Sales", "Regional Sales Director"), so a rule that needs two
+// words has to accept them in either order.
 type Role struct {
 	Key   string
 	Label string
@@ -37,14 +39,14 @@ type Role struct {
 
 var roles = []Role{
 	{Key: "founding", Label: "Founding / first hire", re: regexp.MustCompile(`(?i)\bfounding\b|\bfirst\b.*\bhire\b`)},
-	{Key: "sales-leadership", Label: "Sales leadership", re: regexp.MustCompile(`(?i)\b(head|vp|vice president|director)\b.*\b(sales|revenue|growth)\b|\bchief revenue\b|\bcro\b`)},
+	{Key: "sales-leadership", Label: "Sales leadership", re: regexp.MustCompile(`(?i)\b(head|vp|vice president|director)\b.*\b(sales|revenue|growth)\b|\b(sales|revenue|growth)\b.*\b(head|vp|vice president|director)\b|\bchief revenue\b|\bcro\b`)},
 	{Key: "sdr", Label: "SDR / BDR", re: regexp.MustCompile(`(?i)\b(sdr|bdr|sales development|business development rep(resentative)?)\b`)},
 	{Key: "account-executive", Label: "Account Executive", re: regexp.MustCompile(`(?i)\baccount executive\b|\bAE\b`)},
 	{Key: "revops", Label: "RevOps / Sales Ops", re: regexp.MustCompile(`(?i)\b(revenue|sales|gtm|go-to-market) operations\b|\brevops\b|\bsales ops\b`)},
 	{Key: "marketing-ops", Label: "Marketing Ops / Demand Gen", re: regexp.MustCompile(`(?i)\bmarketing operations\b|\bmarketing ops\b|\bdemand gen(eration)?\b|\bgrowth marketing\b|\blifecycle marketing\b`)},
 	{Key: "customer-success", Label: "Customer Success", re: regexp.MustCompile(`(?i)\bcustomer success\b|\baccount manager\b`)},
 	{Key: "data", Label: "Data / Analytics engineering", re: regexp.MustCompile(`(?i)\bdata (engineer|platform|infrastructure)\b|\banalytics engineer\b|\bhead of data\b`)},
-	{Key: "ai-ml", Label: "AI / ML engineering", re: regexp.MustCompile(`(?i)\b(machine learning|ml|ai|llm|applied ai)\b.*\b(engineer|scientist|researcher)\b`)},
+	{Key: "ai-ml", Label: "AI / ML engineering", re: regexp.MustCompile(`(?i)\b(machine learning|ml|ai|llm)\b.*\b(engineer|scientist|researcher)\b|\b(engineer|scientist|researcher)\b.*\b(machine learning|ml|ai|llm)\b`)},
 	{Key: "platform", Label: "DevOps / SRE / Platform", re: regexp.MustCompile(`(?i)\bdevops\b|\bsite reliability\b|\bsre\b|\bplatform engineer|\binfrastructure engineer`)},
 	{Key: "security", Label: "Security", re: regexp.MustCompile(`(?i)\bsecurity\b|\bappsec\b|\bciso\b`)},
 }
