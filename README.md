@@ -115,7 +115,7 @@ go test ./...    # unit tests + an end-to-end test against fake job boards and a
 
 ## Support
 
-Stackwatch is free and open source. If it saves you time, you can tip me with [PayPal](https://paypal.me/ArjunSingh437), or with UPI from India (`arjunonline17@oksbi`). It's completely optional.
+Stackwatch is free and open source. If it saves you time, you can tip me with [PayPal](https://paypal.me/ArjunSingh437), or with UPI from India (`arjunonline17@okhdfcbank`). It's completely optional.
 
 ## License
 
