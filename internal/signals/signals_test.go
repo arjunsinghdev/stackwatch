@@ -56,14 +56,19 @@ func TestRoles(t *testing.T) {
 		"Staff Site Reliability Engineer":        "platform",
 		"Machine Learning Engineer, Ranking":     "ai-ml",
 		"Demand Generation Manager":              "marketing-ops",
+		"Regional Sales Director, Canada":        "sales-leadership",
+		"Software Engineer, AI Platform":         "ai-ml",
+		"Research Engineer, Machine Learning":    "ai-ml",
 	}
 	for title, want := range cases {
 		if !keys(e.Roles(title))[want] {
 			t.Errorf("%q: want role %s, got %v", title, want, e.Roles(title))
 		}
 	}
-	if len(e.Roles("Office Coordinator")) != 0 {
-		t.Error("unexpected role for Office Coordinator")
+	for _, title := range []string{"Office Coordinator", "Salesforce Administrator", "Director of Engineering", "Software Engineer, Email"} {
+		if got := e.Roles(title); len(got) != 0 {
+			t.Errorf("unexpected role for %q: %v", title, got)
+		}
 	}
 }
 
